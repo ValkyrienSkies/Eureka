@@ -49,7 +49,7 @@ fun stabilize(
     val speed = ship.velocity.length()
 
     stabilizationTorque.mul(EurekaConfig.SERVER.stabilizationTorqueConstant / max(1.0, speed * speed * EurekaConfig.SERVER.scaledInstability / ship.mass + speed * EurekaConfig.SERVER.unscaledInstability))
-    forces.applyInvariantTorque(stabilizationTorque)
+    forces.applyWorldTorque(stabilizationTorque)
 
     if (linear) {
         val idealVelocity = Vector3d(vel).negate()
@@ -62,7 +62,7 @@ fun stabilize(
             idealVelocity.normalize(s)
 
         idealVelocity.mul(ship.mass * (10 - EurekaConfig.SERVER.antiVelocityMassRelevance))
-        forces.applyInvariantForce(idealVelocity)
+        forces.applyWorldForce(idealVelocity)
     }
 }
 
