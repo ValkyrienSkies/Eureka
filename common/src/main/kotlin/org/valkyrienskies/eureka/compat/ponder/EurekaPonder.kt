@@ -78,7 +78,7 @@ object EurekaPonder {
             .attachKeyFrame()
         scene.idle(100)
 
-        scene.overlay().showControls(util.vector().topOf(helm), Pointing.DOWN, 50).rightClick().whileSneaking()
+        scene.overlay().showControls(util.vector().topOf(helm), Pointing.DOWN, 50).rightClick()
         scene.overlay().showText(70)
             .text("") // vs_eureka.ponder.ship.text_2
             .pointAt(util.vector().blockSurface(helm, Direction.NORTH))
