@@ -22,7 +22,6 @@ import org.valkyrienskies.eureka.EurekaBlockEntities;
 import org.valkyrienskies.eureka.EurekaConfig;
 import org.valkyrienskies.eureka.EurekaItems;
 import org.valkyrienskies.eureka.EurekaMod;
-import org.valkyrienskies.eureka.VsVersionWarning;
 import org.valkyrienskies.eureka.block.IWoodType;
 import org.valkyrienskies.eureka.block.WoodType;
 import org.valkyrienskies.eureka.blockentity.renderer.ShipHelmBlockEntityRenderer;
@@ -44,13 +43,7 @@ public class EurekaModFabric implements ModInitializer {
         fuzs.forgeconfigapiport.api.config.v2.ModConfigEvents.reloading(EurekaMod.MOD_ID).register(EurekaConfig.INSTANCE::update);
 
         EurekaMod.init();
-
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
-            String vsVersion = FabricLoader.getInstance().getModContainer("valkyrienskies")
-                    .map(mod -> mod.getMetadata().getVersion().getFriendlyString())
-                    .orElse(null);
-            VsVersionWarning.onPlayerJoin(handler.getPlayer(), vsVersion);
-        });
+        EngineFluidStorage.register();
     }
 
     @Environment(EnvType.CLIENT)

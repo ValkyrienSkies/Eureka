@@ -1,6 +1,8 @@
 package org.valkyrienskies.eureka
 
 import org.valkyrienskies.core.api.VsBeta
+import org.valkyrienskies.eureka.compat.ponder.EurekaPonder
+import org.valkyrienskies.eureka.services.EurekaPlatformHelper
 import org.valkyrienskies.eureka.ship.EurekaShipControl
 import org.valkyrienskies.mod.common.ValkyrienSkiesMod
 
@@ -22,5 +24,9 @@ object EurekaMod {
     @JvmStatic
     fun initClient() {
         EurekaClientScreens.register()
+        // Ponder comes with Create; the scenes class is only loaded when it is installed
+        if (EurekaPlatformHelper.INSTANCE.isModLoaded("ponder")) {
+            EurekaPonder.register()
+        }
     }
 }

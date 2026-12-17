@@ -6,7 +6,16 @@ loom {
     accessWidenerPath = file("src/main/resources/vs_eureka.accesswidener")
 }
 
+repositories {
+    maven {
+        url = "https://maven.createmod.net" // Ponder
+        content { includeGroupAndSubgroups("net.createmod") }
+    }
+}
+
 dependencies {
+    // Ponder scenes, only loaded when Ponder (comes with Create) is installed
+    compileOnly("net.createmod.ponder:Ponder-Common-${rootProject.minecraft_version}:${rootProject.ponder_version}") { transitive = false }
     implementation(annotationProcessor("io.github.llamalad7:mixinextras-common:$mixin_extras_version"))
 
     // We depend on fabric loader here to use the fabric @Environment annotations and get the mixin dependencies

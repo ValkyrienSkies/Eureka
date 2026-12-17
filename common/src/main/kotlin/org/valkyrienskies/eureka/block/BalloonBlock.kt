@@ -18,7 +18,13 @@ import org.valkyrienskies.mod.common.getLoadedShipManagingPos
 import org.valkyrienskies.mod.common.getShipManagingPos
 import org.valkyrienskies.mod.common.getShipObjectManagingPos
 
-class BalloonBlock(properties: Properties) : Block(properties) {
+/**
+ * @param strength how many standard balloons this block is worth
+ */
+open class BalloonBlock @JvmOverloads constructor(
+    properties: Properties,
+    val strength: Int = 1
+) : Block(properties) {
 
     override fun fallOn(level: Level, state: BlockState, blockPos: BlockPos, entity: Entity, f: Float) {
         entity.causeFallDamage(f, 0.2f, entity.damageSources().fall())
@@ -31,8 +37,10 @@ class BalloonBlock(properties: Properties) : Block(properties) {
         if (level.isClientSide) return
         level as ServerLevel
 
+        if (oldState.block == this) return
+
         val ship = level.getLoadedShipManagingPos(pos) ?: level.getShipManagingPos(pos) ?: return
-        EurekaShipControl.deferUntilLoaded(ship) { it.balloons += 1 }
+        EurekaShipControl.deferUntilLoaded(ship) { it.balloons += strength }
     }
 
     @OptIn(GameTickOnly::class, VsBeta::class)
@@ -42,17 +50,26 @@ class BalloonBlock(properties: Properties) : Block(properties) {
         if (level.isClientSide) return
         level as ServerLevel
 
+        if (newState.block == this) return
+
         val ship = level.getLoadedShipManagingPos(pos) ?: level.getShipManagingPos(pos) ?: return
-        EurekaShipControl.deferUntilLoaded(ship) { it.balloons -= 1 }
+        EurekaShipControl.deferUntilLoaded(ship) { it.balloons -= strength }
     }
+
+    /**
+     * Whether projectiles pop this balloon.
+     */
+    open fun canBePopped(level: Level, state: BlockState): Boolean = true
 
     override fun onProjectileHit(level: Level, state: BlockState, hit: BlockHitResult, projectile: Projectile) {
         if (level.isClientSide) return
+        if (!canBePopped(level, state)) return
 
         level.destroyBlock(hit.blockPos, false)
         Direction.entries.forEach {
             val neighbor = hit.blockPos.relative(it)
-            if (level.getBlockState(neighbor).block == this &&
+            val neighborState = level.getBlockState(neighbor)
+            if (neighborState.block == this && canBePopped(level, neighborState) &&
                 level.random.nextFloat() < EurekaConfig.SERVER.popSideBalloonChance
             ) {
                 level.destroyBlock(neighbor, false)
