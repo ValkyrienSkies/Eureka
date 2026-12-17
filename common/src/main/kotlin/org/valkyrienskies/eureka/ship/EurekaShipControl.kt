@@ -73,6 +73,70 @@ class EurekaShipControl : ShipPhysicsListener, ServerTickListener {
     @JsonIgnore
     var disassemblingTime = 0
 
+    // External control (EurekaApi), submitted every game tick, swapped in onServerTick
+    @JsonIgnore
+    @Volatile
+    private var pendingExternalControl: ControlData? = null
+
+    @JsonIgnore
+    @Volatile
+    private var externalControl: ControlData? = null
+
+    // Sum and count of this tick's requests, averaged in onServerTick so the order of the calls doesn't matter
+    @JsonIgnore
+    private var pendingVerticalVelocitySum = 0.0
+
+    @JsonIgnore
+    private var pendingVerticalVelocityCount = 0
+
+    @JsonIgnore
+    @Volatile
+    private var verticalVelocity: Double? = null
+
+    /**
+     * Steer the ship for the current game tick. Use [org.valkyrienskies.eureka.api.EurekaApi.submitControl].
+     */
+    fun submitExternalControl(facing: Direction, forward: Float, left: Float, up: Float) {
+        val prev = pendingExternalControl
+        val f = forward.coerceIn(-1f, 1f)
+        val l = left.coerceIn(-1f, 1f)
+        val u = up.coerceIn(-1f, 1f)
+        if (prev == null) {
+            pendingExternalControl = ControlData(facing, f, l, u)
+            return
+        }
+        // Combine multiple controllers: impulses are summed here and clamped in onServerTick, so the order of
+        // the calls doesn't matter. Controllers facing another way are turned into the first one's direction.
+        val (rotatedForward, rotatedLeft) = rotateImpulse(facing, prev.seatInDirection, f, l)
+        prev.forwardImpulse += rotatedForward
+        prev.leftImpulse += rotatedLeft
+        prev.upImpulse += u
+    }
+
+    /**
+     * Express a forward/left impulse given for a controller facing [from] as one for a controller facing [to].
+     * Vertical facings have no forward direction, so their impulse is used as is.
+     */
+    private fun rotateImpulse(from: Direction, to: Direction, forward: Float, left: Float): Pair<Float, Float> {
+        if (from == to || from.axis.isVertical || to.axis.isVertical) return forward to left
+        // Movement in world x/z: forward along the facing, left along its counter-clockwise side
+        val fromLeft = from.counterClockWise
+        val x = forward * from.stepX + left * fromLeft.stepX
+        val z = forward * from.stepZ + left * fromLeft.stepZ
+        val toLeft = to.counterClockWise
+        return (x * to.stepX + z * to.stepZ) to (x * toLeft.stepX + z * toLeft.stepZ)
+    }
+
+    /**
+     * Request a vertical velocity for the current game tick. Several requests in one tick are averaged.
+     * Use [org.valkyrienskies.eureka.api.EurekaApi.submitVerticalVelocity].
+     */
+    fun submitVerticalVelocity(velocity: Double) {
+        if (!velocity.isFinite()) return
+        pendingVerticalVelocitySum += velocity
+        pendingVerticalVelocityCount++
+    }
+
     private data class ControlData(
         val seatInDirection: Direction,
         var forwardImpulse: Float = 0.0f,
@@ -179,6 +243,8 @@ class EurekaShipControl : ShipPhysicsListener, ServerTickListener {
 
         var idealUpwardVel = Vector3d(0.0, 0.0, 0.0)
 
+        // Read once: the game thread swaps it in onServerTick
+        val external = externalControl
 
         if (validPlayer) {
             val player = controllingPlayer
@@ -191,6 +257,12 @@ class EurekaShipControl : ShipPhysicsListener, ServerTickListener {
             }
 
             wasCruisePressed = player.cruise
+        } else if (external != null && !anchored) {
+            // Controlled by a block (for example redstone), stops cruising
+            controlData = external
+            if (isCruising) {
+                isCruising = false
+            }
         } else {
             if (!isCruising) {
                 // If the player isn't controlling the ship, and not cruising, reset the control data
@@ -205,6 +277,15 @@ class EurekaShipControl : ShipPhysicsListener, ServerTickListener {
             val liftFraction = min(1.0, balloonForce / (mass * -GRAVITY))
             applyPlayerControl(control, physShip, liftFraction)
             idealUpwardVel = getPlayerUpwardVel(control, mass)
+        }
+
+        // Height controllers, only when nobody asks to go up or down
+        val targetVerticalVel = verticalVelocity
+        if (targetVerticalVel != null && idealUpwardVel.y == 0.0) {
+            idealUpwardVel = Vector3d(0.0, targetVerticalVel.coerceIn(
+                -EurekaConfig.SERVER.baseImpulseDescendRate,
+                EurekaConfig.SERVER.baseImpulseElevationRate + EurekaConfig.SERVER.balloonElevationMaxSpeed
+            ), 0.0)
         }
 
         physShip.applyWorldForce(Vector3d(0.0,
@@ -470,5 +551,20 @@ class EurekaShipControl : ShipPhysicsListener, ServerTickListener {
 
         consumed = physConsumption * /* should be physics ticks based*/ 0.1f
         physConsumption = 0.0f
+
+        externalControl = pendingExternalControl?.also {
+            it.forwardImpulse = it.forwardImpulse.coerceIn(-1f, 1f)
+            it.leftImpulse = it.leftImpulse.coerceIn(-1f, 1f)
+            it.upImpulse = it.upImpulse.coerceIn(-1f, 1f)
+        }
+        pendingExternalControl = null
+
+        verticalVelocity = if (pendingVerticalVelocityCount > 0) {
+            pendingVerticalVelocitySum / pendingVerticalVelocityCount
+        } else {
+            null
+        }
+        pendingVerticalVelocitySum = 0.0
+        pendingVerticalVelocityCount = 0
     }
 }

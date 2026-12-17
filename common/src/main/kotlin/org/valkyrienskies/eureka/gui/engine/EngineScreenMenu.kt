@@ -21,8 +21,9 @@ class EngineScreenMenu(syncId: Int, playerInv: Inventory, val blockEntity: Engin
     private val container: Container = blockEntity ?: SimpleContainer(1)
     private val data = blockEntity?.data?.clone() ?: KtContainerData()
     var heatLevel by data
-    var fuelLeft by data
-    var fuelTotal by data
+    // Same order as in EngineBlockEntity
+    var fuelLeft by data.wide()
+    var fuelTotal by data.wide()
 
     init {
         // Add the fuel slot

@@ -28,13 +28,19 @@ import net.minecraft.world.phys.BlockHitResult
 import org.valkyrienskies.eureka.EurekaProperties.HEAT
 import org.valkyrienskies.eureka.blockentity.EngineBlockEntity
 
-class EngineBlock : BaseEntityBlock(
-    Properties.of().mapColor(MapColor.STONE)
-        .requiresCorrectToolForDrops()
-        .strength(3.5F)
-        .sound(SoundType.STONE)
-        .lightLevel { state -> if (state.getValue(HEAT) > 0) state.getValue(HEAT) + 9 else 0 }
-) {
+open class EngineBlock @JvmOverloads constructor(
+    properties: Properties = defaultProperties()
+) : BaseEntityBlock(properties) {
+
+    companion object {
+        @JvmStatic
+        fun defaultProperties(): Properties = Properties.of().mapColor(MapColor.STONE)
+            .requiresCorrectToolForDrops()
+            .strength(3.5F)
+            .sound(SoundType.STONE)
+            .lightLevel { state -> if (state.getValue(HEAT) > 0) state.getValue(HEAT) + 9 else 0 }
+    }
+
     init {
         registerDefaultState(
             this.stateDefinition.any()
@@ -43,7 +49,7 @@ class EngineBlock : BaseEntityBlock(
         )
     }
 
-    override fun newBlockEntity(blockPos: BlockPos, state: BlockState): BlockEntity =
+    override fun newBlockEntity(blockPos: BlockPos, state: BlockState): BlockEntity? =
         EngineBlockEntity(blockPos, state)
 
     override fun use(
@@ -55,7 +61,7 @@ class EngineBlock : BaseEntityBlock(
         blockHitResult: BlockHitResult
     ): InteractionResult {
         if (level.isClientSide) return InteractionResult.SUCCESS
-        val blockEntity = level.getBlockEntity(pos) as EngineBlockEntity
+        val blockEntity = level.getBlockEntity(pos) as? EngineBlockEntity ?: return InteractionResult.PASS
 
         player.openMenu(blockEntity)
 
@@ -123,10 +129,10 @@ class EngineBlock : BaseEntityBlock(
 
     override fun playerWillDestroy(level: Level, pos: BlockPos, state: BlockState, player: Player) {
         if (!level.isClientSide) {
-            val blockEntity = level.getBlockEntity(pos) as EngineBlockEntity
+            val blockEntity = level.getBlockEntity(pos) as? EngineBlockEntity
 
             // Drop inventory
-            if (!blockEntity.fuel.isEmpty) {
+            if (blockEntity != null && !blockEntity.fuel.isEmpty) {
                 level.addFreshEntity(ItemEntity(level, pos.x.toDouble(), pos.y.toDouble(), pos.z.toDouble(), blockEntity.fuel))
             }
         }

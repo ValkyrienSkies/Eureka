@@ -14,6 +14,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.StackedContentsCompatible
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.entity.BaseContainerBlockEntity
+import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
 import org.joml.Math.lerp
 import org.joml.Math.min
@@ -22,6 +23,7 @@ import org.valkyrienskies.core.api.util.GameTickOnly
 import org.valkyrienskies.eureka.EurekaBlockEntities
 import org.valkyrienskies.eureka.EurekaConfig
 import org.valkyrienskies.eureka.EurekaProperties.HEAT
+import org.valkyrienskies.eureka.api.EngineStats
 import org.valkyrienskies.eureka.gui.engine.EngineScreenMenu
 import org.valkyrienskies.eureka.registry.FuelRegistry
 import org.valkyrienskies.eureka.ship.EurekaShipControl
@@ -30,20 +32,38 @@ import org.valkyrienskies.mod.common.getLoadedShipManagingPos
 import kotlin.math.ceil
 import kotlin.math.max
 
-class EngineBlockEntity(pos: BlockPos, state: BlockState) :
-    BaseContainerBlockEntity(EurekaBlockEntities.ENGINE.get(), pos, state),
+open class EngineBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: BlockState) :
+    BaseContainerBlockEntity(type, pos, state),
     StackedContentsCompatible,
     WorldlyContainer {
+
+    constructor(pos: BlockPos, state: BlockState) : this(EurekaBlockEntities.ENGINE.get(), pos, state)
+
+    /**
+     * Stats of this engine, override in addons to make stronger engines.
+     */
+    open val stats: EngineStats get() = EngineStats.DEFAULT
 
     @OptIn(GameTickOnly::class)
     private val ship: LoadedServerShip? get() = (this.level as ServerLevel).getLoadedShipManagingPos(this.blockPos)
     val data = KtContainerData()
     private var heatLevel by data
-    private var fuelLeft by data
-    private var fuelTotal by data
+    // Values that can go above 32767 use two data slots, see KtContainerData.wide. Same order as in EngineScreenMenu
+    private var fuelLeft by data.wide()
+    private var fuelTotal by data.wide()
     var fuel: ItemStack = ItemStack.EMPTY
     private var maxEffectiveFuel = 100f - EurekaConfig.SERVER.engineHeatGain
     private var lastFuelValue = 1600; // coal: 1600
+
+    /**
+     * Whether the engine may burn fuel this tick, override to add requirements.
+     */
+    protected open fun canBurn(): Boolean = true
+
+    /**
+     * Called for every tick of fuel burned.
+     */
+    protected open fun onBurnTick() {}
 
     override fun createMenu(containerId: Int, inventory: Inventory): AbstractContainerMenu =
         EngineScreenMenu(containerId, inventory, this)
@@ -58,16 +78,18 @@ class EngineBlockEntity(pos: BlockPos, state: BlockState) :
         if (EurekaConfig.SERVER.engineRedstoneBehaviorPause && isPowered) return
 
         // Disable engine feeding when they are receiving a redstone signal
-        if (!isPowered) {
+        if (!isPowered && canBurn()) {
             if (fuelLeft > 0) {
 
                 if (EurekaConfig.SERVER.engineFuelSaving) {
                     if (heat <= maxEffectiveFuel) {
                         heat += scaleEngineHeating(EurekaConfig.SERVER.engineHeatGain)
                         fuelLeft--
+                        onBurnTick()
                     }
                 } else {
                     fuelLeft--
+                    onBurnTick()
 
                     if (heat <= maxEffectiveFuel) {
                         heat += scaleEngineHeating(EurekaConfig.SERVER.engineHeatGain)
@@ -98,23 +120,30 @@ class EngineBlockEntity(pos: BlockPos, state: BlockState) :
                     effectiveHeat = heat / 100f
                 }
 
-                eurekaShipControl.powerLinear += lerp(
-                    EurekaConfig.SERVER.enginePowerLinearMin,
-                    EurekaConfig.SERVER.enginePowerLinear,
-                    effectiveHeat,
-                )
-
-                eurekaShipControl.powerAngular += lerp(
-                    EurekaConfig.SERVER.enginePowerAngularMin,
-                    EurekaConfig.SERVER.enginePowerAngular,
-                    effectiveHeat,
-                )
+                applyPower(eurekaShipControl, effectiveHeat)
 
                 heat -= eurekaShipControl.consumed
             }
 
             heat = max(heat - scaleEngineCooling(EurekaConfig.SERVER.engineHeatLoss), 0f)
         }
+    }
+
+    /**
+     * Apply this engine's power to the ship, called every tick the engine has heat.
+     */
+    protected open fun applyPower(control: EurekaShipControl, effectiveHeat: Float) {
+        control.powerLinear += lerp(
+            EurekaConfig.SERVER.enginePowerLinearMin,
+            EurekaConfig.SERVER.enginePowerLinear,
+            effectiveHeat,
+        ) * stats.powerMultiplier
+
+        control.powerAngular += lerp(
+            EurekaConfig.SERVER.enginePowerAngularMin,
+            EurekaConfig.SERVER.enginePowerAngular,
+            effectiveHeat,
+        ) * stats.powerMultiplier
     }
 
     fun isBurning(): Boolean = fuelLeft > 0
@@ -125,32 +154,30 @@ class EngineBlockEntity(pos: BlockPos, state: BlockState) :
      * @return scaled fuel ticks.
      */
     private fun getScaledFuel(): Int =
-        (FuelRegistry.INSTANCE.get(fuel) * EurekaConfig.SERVER.engineFuelMultiplier).toInt()
-
+        (FuelRegistry.INSTANCE.get(fuel) * EurekaConfig.SERVER.engineFuelMultiplier * stats.fuelMultiplier).toInt()
 
     /**
      * Absorb one fuel item into the engine.
      */
     private fun consumeFuel() {
+        if (fuel.isEmpty) return
+        val value = getScaledFuel()
+        if (value <= 0) return
+        lastFuelValue = value
 
-        lastFuelValue = getScaledFuel()
+        // Wait until there is room for it
+        if (fuelLeft > 0 && lastFuelValue > EurekaConfig.SERVER.engineMinCapacity - fuelLeft) return
 
-        if (lastFuelValue > 0) {
-            if (fuelLeft > 0 && lastFuelValue > EurekaConfig.SERVER.engineMinCapacity - fuelLeft) {
-                return
-            }
+        fuelLeft += lastFuelValue
+        fuelTotal = max(lastFuelValue, EurekaConfig.SERVER.engineMinCapacity)
 
-            fuelLeft += lastFuelValue
-            fuelTotal = max(lastFuelValue, EurekaConfig.SERVER.engineMinCapacity)
-
-            // Handle items like lava buckets
-            if (fuel.item.hasCraftingRemainingItem()) {
-                fuel = ItemStack(fuel.item.craftingRemainingItem!!, 1)
-            } else {
-                removeItem(0, 1)
-            }
-            setChanged()
+        // Handle items like lava buckets
+        if (fuel.item.hasCraftingRemainingItem()) {
+            fuel = ItemStack(fuel.item.craftingRemainingItem!!, 1)
+        } else {
+            removeItem(0, 1)
         }
+        setChanged()
     }
 
     /**
@@ -159,7 +186,7 @@ class EngineBlockEntity(pos: BlockPos, state: BlockState) :
      * @return the scaled value.
      */
     private fun scaleEngineHeating(value: Float): Float =
-        (100 * EurekaConfig.SERVER.engineHeatChangeExponent - this.heat * EurekaConfig.SERVER.engineHeatChangeExponent + 1f) * value
+        (100 * EurekaConfig.SERVER.engineHeatChangeExponent - this.heat * EurekaConfig.SERVER.engineHeatChangeExponent + 1f) * value * stats.heatGainMultiplier
 
     /**
      * Scale given cooling [value] based on current heat.
