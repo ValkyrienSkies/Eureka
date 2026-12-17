@@ -14,6 +14,7 @@ import net.minecraft.world.level.material.Fluid
 import net.minecraft.world.level.material.Fluids
 import org.valkyrienskies.eureka.EurekaMod
 import org.valkyrienskies.eureka.services.EurekaPlatformHelper
+import kotlin.math.max
 
 class EngineScreen(handler: EngineScreenMenu, playerInventory: Inventory, text: Component) :
     AbstractContainerScreen<EngineScreenMenu>(handler, playerInventory, text) {
@@ -43,8 +44,9 @@ class EngineScreen(handler: EngineScreenMenu, playerInventory: Inventory, text: 
 
         // region COALS
         // Draw the coal
-        if (menu.fuelLeft != 0) {
-            val t = COAL_MULTI_MAX - ((menu.fuelLeft.toFloat() / menu.fuelTotal.toFloat()) * COAL_MULTI_MAX)
+        if (menu.fuelLeft > 0) {
+            val fill = (menu.fuelLeft.toFloat() / max(menu.fuelTotal, menu.fuelLeft).toFloat()).coerceIn(0f, 1f)
+            val t = COAL_MULTI_MAX - fill * COAL_MULTI_MAX
             fun coal(xC: Int, yC: Int, heightC: Int, mult: Float) {
                 val drop = (t * mult).toInt()
                 val calcY = FIRE_HOLE_HEIGHT - heightC + drop
