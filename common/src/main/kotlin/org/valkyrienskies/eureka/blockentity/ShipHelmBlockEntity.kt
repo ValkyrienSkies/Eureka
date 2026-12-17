@@ -7,6 +7,7 @@ import net.minecraft.core.registries.Registries
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
 import net.minecraft.tags.TagKey
 import net.minecraft.world.MenuProvider
 import net.minecraft.world.entity.player.Inventory
@@ -38,6 +39,7 @@ import org.valkyrienskies.mod.common.entity.ShipMountingEntity
 import org.valkyrienskies.mod.common.getLoadedShipManagingPos
 import org.valkyrienskies.mod.common.util.toDoubles
 import org.valkyrienskies.mod.common.util.toJOMLD
+import org.valkyrienskies.mod.mixinducks.world.entity.PlayerDuck
 import org.valkyrienskies.mod.util.logger
 
  var ASSEMBLE_BLACKLIST: TagKey<Block> =
@@ -145,6 +147,12 @@ class ShipHelmBlockEntity(pos: BlockPos, state: BlockState) :
             this.disassemble()
         }
         control?.ship = ship
+
+        for (seat in seats) {
+            for (passenger in seat.passengers) {
+                if (passenger is ServerPlayer) (passenger as PlayerDuck).vs_setQueuedPositionUpdate(null)
+            }
+        }
     }
 
     // Needs to get called server-side
