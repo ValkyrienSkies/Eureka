@@ -20,3 +20,5 @@ classes/
 .kotlin/sessions
 
 /.architectury-transformer/debug.log
+# Python cache from tools/
+__pycache__/

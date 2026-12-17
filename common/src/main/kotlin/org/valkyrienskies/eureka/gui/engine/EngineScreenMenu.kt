@@ -24,6 +24,12 @@ class EngineScreenMenu(syncId: Int, playerInv: Inventory, val blockEntity: Engin
     // Same order as in EngineBlockEntity
     var fuelLeft by data.wide()
     var fuelTotal by data.wide()
+    var leftTankFluid by data
+    var leftTankAmount by data.wide()
+    var leftTankCapacity by data.wide()
+    var rightTankFluid by data
+    var rightTankAmount by data.wide()
+    var rightTankCapacity by data.wide()
 
     init {
         // Add the fuel slot

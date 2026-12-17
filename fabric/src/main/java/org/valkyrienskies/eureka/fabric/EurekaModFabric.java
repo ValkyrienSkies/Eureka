@@ -44,6 +44,7 @@ public class EurekaModFabric implements ModInitializer {
         fuzs.forgeconfigapiport.api.config.v2.ModConfigEvents.reloading(EurekaMod.MOD_ID).register(EurekaConfig.INSTANCE::update);
 
         EurekaMod.init();
+        EngineFluidStorage.register();
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             String vsVersion = FabricLoader.getInstance().getModContainer("valkyrienskies")

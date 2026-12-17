@@ -2,6 +2,7 @@ package org.valkyrienskies.eureka.forge
 
 import net.minecraft.core.registries.Registries
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraftforge.event.entity.player.PlayerEvent
 import net.minecraftforge.eventbus.api.IEventBus
 import net.minecraftforge.fml.ModList
@@ -13,8 +14,8 @@ import org.valkyrienskies.eureka.EurekaConfig
 import org.valkyrienskies.eureka.EurekaMod
 import org.valkyrienskies.eureka.EurekaMod.init
 import org.valkyrienskies.eureka.VsVersionWarning
-import org.valkyrienskies.eureka.registry.CreativeTabs
 import org.valkyrienskies.eureka.forge.registry.FuelRegistryImpl
+import org.valkyrienskies.eureka.registry.CreativeTabs
 import thedarkcolour.kotlinforforge.forge.FORGE_BUS
 import thedarkcolour.kotlinforforge.forge.LOADING_CONTEXT
 import thedarkcolour.kotlinforforge.forge.MOD_BUS
@@ -35,6 +36,7 @@ class EurekaModForge {
         MOD_BUS.addListener(::onConfigReload)
         MOD_BUS.addListener(::onConfigLoad)
         FORGE_BUS.addListener(::onPlayerLoggedIn)
+        FORGE_BUS.addGenericListener(BlockEntity::class.java, EngineFluidCapability::attach)
         FuelRegistryImpl()
         init()
 

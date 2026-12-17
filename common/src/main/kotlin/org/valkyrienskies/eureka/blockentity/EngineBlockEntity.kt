@@ -2,6 +2,7 @@ package org.valkyrienskies.eureka.blockentity
 
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
@@ -16,6 +17,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.entity.BaseContainerBlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.material.Fluid
 import org.joml.Math.lerp
 import org.joml.Math.min
 import org.valkyrienskies.core.api.ships.LoadedServerShip
@@ -24,6 +26,8 @@ import org.valkyrienskies.eureka.EurekaBlockEntities
 import org.valkyrienskies.eureka.EurekaConfig
 import org.valkyrienskies.eureka.EurekaProperties.HEAT
 import org.valkyrienskies.eureka.api.EngineStats
+import org.valkyrienskies.eureka.fluid.EngineTank
+import org.valkyrienskies.eureka.fluid.FluidFuels
 import org.valkyrienskies.eureka.gui.engine.EngineScreenMenu
 import org.valkyrienskies.eureka.registry.FuelRegistry
 import org.valkyrienskies.eureka.ship.EurekaShipControl
@@ -51,12 +55,29 @@ open class EngineBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: Blo
     // Values that can go above 32767 use two data slots, see KtContainerData.wide. Same order as in EngineScreenMenu
     private var fuelLeft by data.wide()
     private var fuelTotal by data.wide()
+    // Gauges in the GUI for the tanks of addon engines (like a steam engine's water), left and right
+    private var leftTankFluid by data
+    private var leftTankAmount by data.wide()
+    private var leftTankCapacity by data.wide()
+    private var rightTankFluid by data
+    private var rightTankAmount by data.wide()
+    private var rightTankCapacity by data.wide()
     var fuel: ItemStack = ItemStack.EMPTY
     private var maxEffectiveFuel = 100f - EurekaConfig.SERVER.engineHeatGain
     private var lastFuelValue = 1600; // coal: 1600
 
+    // Part of a tick of liquid fuel that didn't add up to a whole tick yet (0..1)
+    private var fluidFuelRemainder = 0f
+
     /**
-     * Whether the engine may burn fuel this tick, override to add requirements.
+     * Tanks of addon engines (like a steam engine's water) that pipes can fill, in order.
+     * The first is shown on the left of the GUI, the second on the right. Eureka's engine has none:
+     * liquid fuel is burned straight away, see [insertFluidFuel].
+     */
+    open val tanks: List<EngineTank> get() = emptyList()
+
+    /**
+     * Whether the engine may burn fuel this tick, override to add requirements (like water).
      */
     protected open fun canBurn(): Boolean = true
 
@@ -73,6 +94,7 @@ open class EngineBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: Blo
     private var heat = 0f
     fun tick() {
         if (this.level!!.isClientSide) return
+        syncTanks()
 
         val isPowered = level!!.hasNeighborSignal(blockPos)
         if (EurekaConfig.SERVER.engineRedstoneBehaviorPause && isPowered) return
@@ -178,6 +200,64 @@ open class EngineBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: Blo
             removeItem(0, 1)
         }
         setChanged()
+    }
+
+    private fun syncTanks() {
+        val left = tanks.getOrNull(0)
+        val right = tanks.getOrNull(1)
+        leftTankFluid = left?.let { BuiltInRegistries.FLUID.getId(it.fluid) } ?: 0
+        leftTankAmount = left?.amount ?: 0
+        leftTankCapacity = left?.capacity ?: 0
+        rightTankFluid = right?.let { BuiltInRegistries.FLUID.getId(it.fluid) } ?: 0
+        rightTankAmount = right?.amount ?: 0
+        rightTankCapacity = right?.capacity ?: 0
+    }
+
+    /**
+     * Burn time in ticks that 1 mB of [fluid] gives this engine, or 0 if it isn't a liquid fuel.
+     */
+    private fun fluidTicksPerMb(fluid: Fluid): Float =
+        FluidFuels.burnTicksPerBucket(fluid) / 1000f * EurekaConfig.SERVER.engineFuelMultiplier * stats.fuelMultiplier
+
+    /**
+     * Turn liquid fuel from a pipe straight into burn time. Only as much as fits is taken: the engine fills up to
+     * [EurekaConfig.Server.engineMinCapacity] ticks of fuel, like it does with items.
+     *
+     * @return mB taken (or that would be taken if [simulate])
+     */
+    fun insertFluidFuel(fluid: Fluid, mb: Int, simulate: Boolean): Int {
+        if (mb <= 0) return 0
+        val ticksPerMb = fluidTicksPerMb(fluid)
+        if (ticksPerMb <= 0f) return 0
+        // Always room for at least 1 mB once the engine is empty, even for very strong fuels
+        val room = max(EurekaConfig.SERVER.engineMinCapacity - fuelLeft, if (fuelLeft <= 0) ceil(ticksPerMb).toInt() else 0)
+        val taken = min(mb, (room / ticksPerMb).toInt())
+        if (taken <= 0 || simulate) return max(taken, 0)
+        // Keep the part of a tick that doesn't add up to a whole one, so small inserts don't round up or get lost
+        val ticks = taken * ticksPerMb + fluidFuelRemainder
+        val wholeTicks = ticks.toInt()
+        fluidFuelRemainder = ticks - wholeTicks
+        fuelLeft += wholeTicks
+        fuelTotal = max(fuelLeft, EurekaConfig.SERVER.engineMinCapacity)
+        setChanged()
+        return taken
+    }
+
+    /**
+     * Whether [fluid] is a liquid fuel for this engine (see [insertFluidFuel]).
+     */
+    fun isFluidFuel(fluid: Fluid): Boolean = fluidTicksPerMb(fluid) > 0f
+
+    /** Fuel state for transactional fluid insertion (Fabric), not for general use */
+    data class FuelSnapshot(val fuelLeft: Int, val fuelTotal: Int, val fluidFuelRemainder: Float)
+
+    fun fuelSnapshot(): FuelSnapshot = FuelSnapshot(fuelLeft, fuelTotal, fluidFuelRemainder)
+
+    /** Restore a [fuelSnapshot] */
+    fun restoreFuelSnapshot(snapshot: FuelSnapshot) {
+        fuelLeft = snapshot.fuelLeft
+        fuelTotal = snapshot.fuelTotal
+        fluidFuelRemainder = snapshot.fluidFuelRemainder
     }
 
     /**
