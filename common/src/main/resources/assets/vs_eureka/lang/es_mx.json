@@ -37,6 +37,5 @@
   "gui.vs_eureka.aligning": "Alineando...",
   "hud.vs_eureka.start_cruising": "Modo crucero activado",
   "hud.vs_eureka.stop_cruising": "Modo crucero desactivado",
-  "info.vs_eureka.too_big": "¡Tu nave es muy grande! El tamaño máximo es %s bloques. (Cambiable en ajustes).",
-  "info.vs_eureka.sneak_to_open_helm": "Agáchate para interactuar con el timón"
+  "info.vs_eureka.too_big": "¡Tu nave es muy grande! El tamaño máximo es %s bloques. (Cambiable en ajustes)."
 }
