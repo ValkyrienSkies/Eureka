@@ -20,13 +20,8 @@ You can help [translate Eureka](https://www.valkyrienskies.org/translate/eureka)
 ![Eureka_blocks.jpg](https://static.wikitide.net/valkyrienskieswiki/8/80/Eureka_blocks.jpg)
 
 ## Dependencies
-> [!NOTE]
-> Eureka comes with an integrated dependency downloader that will do all the hard work for you! Just download the Eureka JAR file and launch the game.
-
 - [Valkyrien Skies](https://github.com/ValkyrienSkies/Valkyrien-Skies-2)
-- [Architectury API](https://www.curseforge.com/minecraft/mc-mods/architectury-api)
-- [Cloth Config API](https://www.curseforge.com/minecraft/mc-mods/cloth-config)
 - [Kotlin For Forge](https://www.curseforge.com/minecraft/mc-mods/kotlin-for-forge) (Forge users only)
 - [Fabric API](https://www.curseforge.com/minecraft/mc-mods/fabric-api) (Fabric users only)
 - [Fabric Language Kotlin](https://www.curseforge.com/minecraft/mc-mods/fabric-language-kotlin) (Fabric users only)
-- [Mod Menu](https://www.curseforge.com/minecraft/mc-mods/modmenu) (Fabric users only)
+- [Forge Config API Port](https://www.curseforge.com/minecraft/mc-mods/forge-config-api-port-fabric) (Fabric users only)
