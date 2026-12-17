@@ -2,7 +2,6 @@ package org.valkyrienskies.eureka.block
 
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
-import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
@@ -88,11 +87,8 @@ class ShipHelmBlock(properties: Properties, val woodType: IWoodType) : BaseEntit
         if (level.isClientSide) return InteractionResult.SUCCESS
         val blockEntity = level.getBlockEntity(pos) as ShipHelmBlockEntity
 
-        return if (player.isSecondaryUseActive) {
+        return if (player.isSecondaryUseActive || level.getShipManagingPos(pos) == null) {
             player.openMenu(blockEntity)
-            InteractionResult.CONSUME
-        } else if (level.getShipManagingPos(pos) == null) {
-            player.displayClientMessage(Component.translatable("info.vs_eureka.sneak_to_open_helm"), true)
             InteractionResult.CONSUME
         } else if (blockEntity.sit(player)) {
             InteractionResult.CONSUME

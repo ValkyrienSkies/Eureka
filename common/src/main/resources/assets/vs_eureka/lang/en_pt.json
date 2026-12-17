@@ -37,6 +37,5 @@
   "gui.vs_eureka.aligning": "Comin' About...",
   "hud.vs_eureka.start_cruising": "Cruisin' be enabled",
   "hud.vs_eureka.stop_cruising": "Cruisin' be disabled",
-  "info.vs_eureka.too_big": "Ye ship is too large lad! Max size is %s blocks (changeable in the config)",
-  "info.vs_eureka.sneak_to_open_helm": "Sneak to open the ship wheel!"
+  "info.vs_eureka.too_big": "Ye ship is too large lad! Max size is %s blocks (changeable in the config)"
 }
