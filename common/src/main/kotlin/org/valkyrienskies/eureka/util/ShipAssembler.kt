@@ -1,6 +1,5 @@
 package org.valkyrienskies.eureka.util
 
-import com.google.common.collect.Sets
 import it.unimi.dsi.fastutil.objects.ObjectArrayList
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -14,7 +13,6 @@ import org.joml.Vector3d
 import org.valkyrienskies.core.api.ships.ServerShip
 import org.valkyrienskies.core.util.datastructures.DenseBlockPosSet
 import org.valkyrienskies.eureka.EurekaConfig
-import org.valkyrienskies.mod.common.assembly.ShipAssembler.assembleToShip
 import org.valkyrienskies.mod.common.executeIf
 import org.valkyrienskies.mod.common.isTickingChunk
 import org.valkyrienskies.mod.common.networking.PacketRestartChunkUpdates
@@ -29,16 +27,9 @@ import kotlin.collections.set
 import kotlin.math.*
 
 object ShipAssembler {
-    fun collectBlocks(level: ServerLevel, center: BlockPos, predicate: (BlockState) -> Boolean): ServerShip? {
-        val blocks = mutableListOf<BlockPos>()
-
-        blocks.add(center)
-        val result = bfs(level, center, blocks, predicate)
-        return if (result) {
-            assembleToShip(level, blocks.toSet())
-        } else {
-            null
-        }
+    internal fun findBlocks(level: ServerLevel, center: BlockPos, predicate: (BlockState) -> Boolean): Set<BlockPos>? {
+        val blocks = mutableSetOf(center)
+        return if (bfs(level, center, blocks, predicate)) blocks else null
     }
 
     private fun roundToNearestMultipleOf(number: Double, multiple: Double) = multiple * round(number / multiple)
@@ -89,9 +80,7 @@ object ShipAssembler {
         }
     }
 
-    fun unfillShip(level: ServerLevel, ship: ServerShip, shipCenter: BlockPos, center: BlockPos) {
-        ship.isStatic = true
-
+    internal fun unfillShip(level: ServerLevel, ship: ServerShip, canPlace: (BlockPos) -> Boolean): Boolean {
         val rotation: Rotation = ship.transform.shipToWorldRotation
             .let(::AxisAngle4d)
             .let(ShipAssembler::snapRotation)
@@ -119,15 +108,7 @@ object ShipAssembler {
         val chunkPoses = chunkPairs.flatMap { it.toList() }
         val chunkPosesJOML = chunkPoses.map { it.toJOML() }
 
-        // Send a list of all the chunks that we plan on updating to players, so that they
-        // defer all updates until assembly is finished
-        level.players().forEach { player ->
-            with (vsCore.simplePacketNetworking) {
-                PacketStopChunkUpdates(chunkPosesJOML).sendToClient(player.playerWrapper)
-            }
-        }
-
-        val toUpdate = Sets.newHashSet<Triple<BlockPos, BlockPos, BlockState>>()
+        val toUpdate = ArrayList<Triple<BlockPos, BlockPos, BlockState>>()
 
         ship.activeChunksSet.forEach { chunkX, chunkZ ->
             val chunk = level.getChunk(chunkX, chunkZ)
@@ -154,11 +135,20 @@ object ShipAssembler {
                             val inShipPos = BlockPos(realX, realY, realZ)
 
                             toUpdate.add(Triple(inShipPos, inWorldBlockPos, state))
-                            level.relocateBlock(inShipPos, inWorldBlockPos, false, null, rotation)
                         }
                     }
                 }
             }
+        }
+        if (!toUpdate.all { canPlace(it.second) }) return false
+        ship.isStatic = true
+        level.players().forEach { player ->
+            with (vsCore.simplePacketNetworking) {
+                PacketStopChunkUpdates(chunkPosesJOML).sendToClient(player.playerWrapper)
+            }
+        }
+        for ((from, to) in toUpdate) {
+            level.relocateBlock(from, to, false, null, rotation)
         }
         // We update the blocks after they're set to prevent blocks from breaking
         for (triple in toUpdate) {
@@ -177,12 +167,13 @@ object ShipAssembler {
                 }
             }
         }
+        return true
     }
 
     private fun bfs(
         level: ServerLevel,
         start: BlockPos,
-        blocks: MutableList<BlockPos>,
+        blocks: MutableSet<BlockPos>,
         predicate: (BlockState) -> Boolean
     ): Boolean {
 
@@ -194,8 +185,7 @@ object ShipAssembler {
         while (!stack.isEmpty) {
             val pos = stack.pop()
 
-            if (predicate(level.getBlockState(pos))) {
-                blocks.add(BlockPos(pos.x, pos.y, pos.z))
+            if (predicate(level.getBlockState(pos)) && blocks.add(pos)) {
                 directions(pos) {
                     if (!blacklist.contains(it.x, it.y, it.z)) {
                         blacklist.add(it.x, it.y, it.z)
@@ -203,13 +193,10 @@ object ShipAssembler {
                     }
                 }
             }
-            if ((EurekaConfig.SERVER.maxShipBlocks > 0) and (blocks.size > EurekaConfig.SERVER.maxShipBlocks)) {
-                logger.info("Stopped ship assembly due too many blocks")
+            if (EurekaConfig.SERVER.maxShipBlocks > 0 && blocks.size > EurekaConfig.SERVER.maxShipBlocks) {
+                logger.info("Stopped ship assembly due to too many blocks")
                 return false
             }
-        }
-        if (EurekaConfig.SERVER.maxShipBlocks > 0) {
-            logger.info("Assembled ship with ${blocks.size} blocks, out of ${EurekaConfig.SERVER.maxShipBlocks} allowed")
         }
         return true
     }

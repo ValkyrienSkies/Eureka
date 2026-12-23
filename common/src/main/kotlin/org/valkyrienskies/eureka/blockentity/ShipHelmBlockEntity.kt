@@ -33,12 +33,15 @@ import org.valkyrienskies.eureka.block.ShipHelmBlock
 import org.valkyrienskies.eureka.gui.shiphelm.ShipHelmScreenMenu
 import org.valkyrienskies.eureka.ship.EurekaShipControl
 import org.valkyrienskies.eureka.util.ShipAssembler
+import org.valkyrienskies.eureka.util.ShipBlockAccess
+import org.valkyrienskies.eureka.util.canOperateHelm
 import org.valkyrienskies.mod.common.ValkyrienSkiesMod
+import org.valkyrienskies.mod.common.assembly.ShipAssembler.assembleToShip
 import org.valkyrienskies.mod.common.entity.ShipMountingEntity
 import org.valkyrienskies.mod.common.getLoadedShipManagingPos
 import org.valkyrienskies.mod.common.util.toDoubles
-import org.valkyrienskies.mod.common.util.toJOMLD
 import org.valkyrienskies.mod.util.logger
+import java.util.UUID
 
  var ASSEMBLE_BLACKLIST: TagKey<Block> =
      TagKey.create(Registries.BLOCK, ResourceLocation(EurekaMod.MOD_ID, "assemble_blacklist"))
@@ -54,7 +57,7 @@ class ShipHelmBlockEntity(pos: BlockPos, state: BlockState) :
     @OptIn(GameTickOnly::class)
     val assembled get() = ship != null
     val aligning get() = control?.aligning == true
-    private var shouldDisassembleWhenPossible = false
+    private var disassemblyPlayer: UUID? = null
 
     override fun createMenu(id: Int, playerInventory: Inventory, player: Player): AbstractContainerMenu {
         return ShipHelmScreenMenu(id, playerInventory, this)
@@ -141,8 +144,15 @@ class ShipHelmBlockEntity(pos: BlockPos, state: BlockState) :
 
     @OptIn(VsBeta::class, GameTickOnly::class)
     fun tick() {
-        if (shouldDisassembleWhenPossible && ship?.getAttachment<EurekaShipControl>()?.canDisassemble == true) {
-            this.disassemble()
+        val level = level as? ServerLevel ?: return
+        val requester = disassemblyPlayer
+        if (requester != null) {
+            val player = level.getPlayerByUUID(requester)
+            if (player == null || !player.canOperateHelm(level)) {
+                cancelDisassembly()
+            } else if (control?.canDisassemble == true) {
+                disassemble(player)
+            }
         }
         control?.ship = ship
     }
@@ -150,49 +160,62 @@ class ShipHelmBlockEntity(pos: BlockPos, state: BlockState) :
     // Needs to get called server-side
     @OptIn(GameTickOnly::class, VsBeta::class)
     fun assemble(player: Player) {
-        val level = level as ServerLevel
+        val level = level as? ServerLevel ?: return
+        if (isRemoved || assembled || !player.canOperateHelm(level)) return
 
         // Check the block state before assembling to avoid creating an empty ship
         val blockState = level.getBlockState(blockPos)
         if (blockState.block !is ShipHelmBlock) return
 
-        val builtShip = ShipAssembler.collectBlocks(
+        val blocks = ShipAssembler.findBlocks(
             level,
             blockPos
         ) {
-            return@collectBlocks !it.isAir && !it.`is`(ASSEMBLE_BLACKLIST)
+            !it.isAir && !it.`is`(ASSEMBLE_BLACKLIST)
         }
 
-        if (builtShip == null) {
+        if (blocks == null) {
             player.displayClientMessage(Component.translatable("info.vs_eureka.too_big", EurekaConfig.SERVER.maxShipBlocks), true)
-            logger.warn("Failed to assemble to large of a ship for ${player.name.string}")
+            return
         }
+        val access = ShipBlockAccess(level, player)
+        if (!blocks.all(access::canRemove)) {
+            player.displayClientMessage(Component.translatable("info.vs_eureka.protected_blocks"), true)
+            return
+        }
+        assembleToShip(level, blocks)
+        logger.info("Assembled ship with {} blocks", blocks.size)
     }
 
     @OptIn(GameTickOnly::class)
-    fun disassemble() {
+    private fun cancelDisassembly() {
+        disassemblyPlayer = null
+        control?.disassembling = false
+        control?.aligning = false
+    }
+
+    @OptIn(GameTickOnly::class)
+    fun disassemble(player: Player) {
+        val level = level as? ServerLevel ?: return
+        if (isRemoved || !player.canOperateHelm(level)) return
         val ship = ship ?: return
-        val level = level ?: return
         val control = control ?: return
+        if (disassemblyPlayer != null && disassemblyPlayer != player.uuid) return
 
         if (!control.canDisassemble) {
-            shouldDisassembleWhenPossible = true
+            disassemblyPlayer = player.uuid
             control.disassembling = true
             control.aligning = true
             return
         }
 
-        val inWorld = ship.shipToWorld.transformPosition(this.blockPos.toJOMLD())
-
-        ShipAssembler.unfillShip(
-            level as ServerLevel,
-            ship,
-            this.blockPos,
-            BlockPos.containing(inWorld.x, inWorld.y, inWorld.z)
-        )
-        // ship.die() TODO i think we do need this no? or autodetect on all air
-
-        shouldDisassembleWhenPossible = false
+        val access = ShipBlockAccess(level, player)
+        if (!ShipAssembler.unfillShip(level, ship, access::canPlace)) {
+            cancelDisassembly()
+            player.displayClientMessage(Component.translatable("info.vs_eureka.protected_blocks"), true)
+            return
+        }
+        disassemblyPlayer = null
     }
 
     fun align() {

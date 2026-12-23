@@ -33,7 +33,7 @@ class ShipHelmScreenMenu(syncId: Int, playerInv: Inventory, private val blockEnt
         }
 
         if (id == 3 && assembled && !player.level().isClientSide && EurekaConfig.SERVER.allowDisassembly) {
-            blockEntity.disassemble()
+            blockEntity.disassemble(player)
             return true
         }
 
