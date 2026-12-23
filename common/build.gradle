@@ -7,9 +7,11 @@ loom {
 }
 
 repositories {
-    maven {
-        url = "https://chocolateminecraft.com/maven"
-        content { includeGroup "xaero.pac" }
+    exclusiveContent {
+        forRepository {
+            maven { url = "https://chocolateminecraft.com/maven" }
+        }
+        filter { includeGroup "xaero.pac" }
     }
 }
 
